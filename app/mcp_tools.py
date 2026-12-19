@@ -13,6 +13,7 @@ except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as MCPServer
 
 from .api import service, registry
+from .config import DataSourceConfig
 
 try:
     mcp = MCPServer("sql-optimizer",

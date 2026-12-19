@@ -78,3 +78,20 @@ def test_remove_static_protected(client):
 def test_unsupported_db_type(client):
     r = client.post("/api/v1/datasources", json={"name": "x", "db_type": "redis", "host": "h"})
     assert r.status_code == 400
+
+
+def test_mcp_tool_register_remove(client, tmp_path):
+    """Same flow through the MCP tool functions (not just the REST path)."""
+    import json
+
+    from app.mcp_tools import list_datasources, register_datasource, remove_datasource
+
+    r = json.loads(register_datasource(
+        name="via-mcp", db_type="sqlite",
+        database=str(tmp_path / "real.db"), description="mcp path"))
+    assert r["ok"] is True, r
+    assert "via-mcp" in [d["name"] for d in json.loads(list_datasources())]
+
+    r = json.loads(remove_datasource(name="via-mcp"))
+    assert r["ok"] is True
+    assert "via-mcp" not in [d["name"] for d in json.loads(list_datasources())]
