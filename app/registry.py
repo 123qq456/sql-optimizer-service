@@ -7,7 +7,13 @@ from urllib.parse import quote_plus
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine, URL
 
-from .config import DataSourceConfig, load_datasources
+from .config import (
+    DataSourceConfig,
+    delete_runtime_datasource,
+    load_datasources,
+    runtime_config_path,
+    save_runtime_datasource,
+)
 from .models import DataSourceInfo
 
 
@@ -55,12 +61,61 @@ def build_url(cfg: DataSourceConfig) -> URL:
 
 
 class Registry:
-    """Holds datasource configs and caches one engine per datasource."""
+    """Holds datasource configs and caches one engine per datasource.
 
-    def __init__(self, config_path: Optional[str] = None, query_timeout: int = 30):
-        self._configs = load_datasources(config_path)
+    Datasources come from two sources, merged at load time:
+    - static: config/datasources.yaml (managed by ops)
+    - runtime: config/datasources-runtime.yaml (registered via tools, persisted)
+    """
+
+    SUPPORTED_DB_TYPES = {"mysql", "postgresql", "oracle", "mssql",
+                          "sqlite", "clickhouse", "hive", "spark"}
+
+    def __init__(self, config_path: Optional[str] = None, query_timeout: int = 30,
+                 runtime_path: Optional[str] = None):
+        self.static_path = config_path
+        self.runtime_path = str(runtime_config_path(runtime_path))
+        self._configs = load_datasources(config_path, self.runtime_path)
         self._engines: dict[str, Engine] = {}
         self.query_timeout = query_timeout
+
+    # -- dynamic registration ------------------------------------------
+    def register(self, cfg: DataSourceConfig) -> dict:
+        """Validate, test-connect, persist and activate a datasource."""
+        if cfg.db_type.lower() not in self.SUPPORTED_DB_TYPES:
+            raise ValueError(f"unsupported db_type '{cfg.db_type}'. "
+                             f"supported: {sorted(self.SUPPORTED_DB_TYPES)}")
+        if cfg.db_type != "sqlite" and not cfg.host:
+            raise ValueError("host is required for non-sqlite datasources")
+        probe = create_engine(build_url(cfg), pool_pre_ping=True,
+                              connect_args=self._connect_args(cfg))
+        try:
+            with probe.connect() as conn:
+                conn.execute(text("SELECT 1"))
+        finally:
+            probe.dispose()
+        save_runtime_datasource(cfg, self.runtime_path)
+        self._configs[cfg.name] = cfg
+        self._engines.pop(cfg.name, None)
+        return {"ok": True, "name": cfg.name, "db_type": cfg.db_type,
+                "persisted_to": self.runtime_path}
+
+    def unregister(self, name: str) -> dict:
+        if name not in self._configs:
+            raise KeyError(f"unknown datasource '{name}'")
+        removed = delete_runtime_datasource(name, self.runtime_path)
+        self._configs.pop(name, None)
+        self._engines.pop(name, None)
+        if not removed:
+            raise PermissionError(
+                f"'{name}' comes from the static config file and cannot be "
+                "removed via tools; edit datasources.yaml on the server instead")
+        # a same-named static entry shadowed at load time is now restored
+        static = load_datasources(self.static_path)
+        if name in static:
+            self._configs[name] = static[name]
+            self._engines.pop(name, None)
+        return {"ok": True, "removed": name}
 
     # -- config access -------------------------------------------------
     def list(self) -> list[DataSourceInfo]:

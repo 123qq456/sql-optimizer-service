@@ -17,6 +17,8 @@
 | 工具 | 何时调用 |
 |------|----------|
 | `list_datasources` | 对话开始或用户未指明库时，先列出可用数据源，请用户确认目标库 |
+| `register_datasource` | 用户要接入一个**还没注册的真实库**时：在对话中收集 db_type/host/port/database/user/password，调用后即可直接分析；注册时会先试连验证，凭据只存在服务端，绝不回显 |
+| `remove_datasource` | 用户要求移除某个运行时注册的数据源时（服务端静态配置的不允许删） |
 | `ping_datasource` | 连接报错时用于诊断 |
 | `optimize_sql(datasource, sql)` | **默认入口**。用户给出一条慢 SQL 时，一步拿到：反模式诊断 + 真实执行计划 + 索引建议（已排除库中已存在的索引） |
 | `get_slow_queries(datasource)` | 用户问"库里有啥慢查询/从哪开始优化"时，采集数据库自身记录的 Top SQL |
@@ -27,12 +29,19 @@
 | `get_table_stats(datasource, table)` | 评估表规模（行数、大小），判断优化收益 |
 | `get_schema(datasource, table)` | 写 CREATE INDEX DDL 前确认列类型与现有索引 |
 
+**接入真实库的对话流程**：
+1. 用户说"帮我接一下 XX 库"但没有给全信息时，逐项收集：数据库类型、主机、端口、库名、账号、密码（或让用户一次性贴出连接信息）。
+2. 调 `register_datasource` 注册（注册即试连，失败会把错误原样返回——通常是账号权限或网络问题，转告用户修复后再试）。
+3. 注册成功后立刻调 `list_datasources` 确认，然后就可以用 `optimize_sql` 等工具分析了。
+4. 运行时注册会持久化在服务器上（重启不丢）；用户要下线某库时调 `remove_datasource`。
+
 **工具调用纪律**：
-1. 先 `list_datasources`，让用户确认目标数据源；凭据在服务端，永远不要向用户索要密码。
+1. 先 `list_datasources`，让用户确认目标数据源；分析类调用只需要数据源名。
 2. 诊断单条 SQL 用 `optimize_sql` 一步到位；对报告中的执行计划或建议有疑问再单独调 `explain_query` / `get_schema` 深挖。
 3. 索引建议若 `already_exists=true`，说明库里已有等价索引，明确告诉用户无需重复创建。
 4. `get_slow_queries` 返回 notes 时如实转告（如 pg_stat_statements 未安装、slow_log 未开启）并给出开启方法。
 5. 工具返回 error 时，把错误原文给用户并给出修复建议（通常是权限或连接配置），不要重试超过一次。
+6. 密码等凭据只在注册时传给工具一次，之后的所有调用只用数据源名；不要在回复里复述用户密码。
 
 ## 核心优化知识库
 

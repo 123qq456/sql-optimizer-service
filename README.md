@@ -113,6 +113,8 @@ python -m pytest tests/ -v
 | 工具 | 说明 | 数据源必需 |
 |------|------|-----------|
 | `optimize_sql` | ★综合诊断：反模式 + 执行计划 + 索引建议 | 可选（提供则含真实计划） |
+| `register_datasource` | **对话中动态接入真实库**：试连验证后激活并持久化（凭据只存服务端，不回显） | — |
+| `remove_datasource` | 移除运行时注册的数据源（静态配置受保护） | — |
 | `get_slow_queries` | 慢查询/Top SQL（performance_schema / pg_stat_statements / V$SQLAREA / DMV / query_log） | 是 |
 | `explain_query` | 执行计划（统一 JSON/文本；analyze 需服务开关） | 是 |
 | `suggest_indexes` | 索引建议 DDL（对比现有索引去重） | 是 |
@@ -161,7 +163,10 @@ A: mcp SDK 兼容 SSE，把 `app/main.py` 里 `mcp.streamable_http_app()` 换成
 A: 服务必须与平台网络互通；凭据不出服务端，公网部署请加网关鉴权（平台侧配置 Bearer Token 头）。
 
 **Q: 如何加一个新数据源？**
-A: 编辑 `config/datasources.yaml` 后重启服务（配置在启动时加载），无需改代码。
+A: 两种方式。**推荐**：直接在智能体对话里说"帮我接入这个库"，提供连接信息后智能体会调 `register_datasource`（先试连验证，注册持久化在服务器卷上，重启不丢）；也可以编辑 `config/datasources.yaml` 后重启服务。
+
+**Q: 对话里传密码安全吗？**
+A: 密码只经过一次工具调用写入服务端持久化文件，之后的分析调用只传数据源名；`list_datasources` 和注册响应都不回显密码。若平台对话记录敏感，建议用服务端配置文件方式登记。
 
 **Q: EXPLAIN ANALYZE 打不开？**
 A: 该模式会真实执行查询，默认关闭。确认风险后设 `ALLOW_EXPLAIN_ANALYZE=true` 并重启。

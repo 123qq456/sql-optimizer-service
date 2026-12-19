@@ -6,7 +6,7 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
-from .config import load_settings
+from .config import DataSourceConfig, load_settings
 from .models import (
     ExplainResult,
     IndexSuggestion,
@@ -36,6 +36,24 @@ def _err(exc: Exception) -> HTTPException:
 @router.get("/datasources")
 def list_datasources():
     return registry.list()
+
+
+@router.post("/datasources")
+def register_datasource(body: dict):
+    """Register a datasource at runtime; credentials persist server-side only."""
+    try:
+        cfg = DataSourceConfig(**body)
+        return registry.register(cfg)
+    except Exception as exc:
+        raise _err(exc) from exc
+
+
+@router.delete("/datasources/{name}")
+def unregister_datasource(name: str):
+    try:
+        return registry.unregister(name)
+    except Exception as exc:
+        raise _err(exc) from exc
 
 
 @router.get("/datasources/{name}/ping")

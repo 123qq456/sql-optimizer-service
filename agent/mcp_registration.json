@@ -10,6 +10,8 @@
   },
   "tools_registered": [
     "list_datasources",
+    "register_datasource",
+    "remove_datasource",
     "ping_datasource",
     "optimize_sql",
     "analyze_sql",

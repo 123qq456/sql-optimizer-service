@@ -26,6 +26,8 @@ services:
     volumes:
       # keep sqlite demo data outside the image lifecycle
       - sqlite-data:/srv/sql-optimizer/data
+      # runtime datasource registrations persist here across rebuilds
+      - ./config:/srv/sql-optimizer/config
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health')"]

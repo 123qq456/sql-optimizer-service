@@ -58,14 +58,59 @@ def load_settings() -> ServiceSettings:
     )
 
 
-def load_datasources(path: str | Path | None = None) -> dict[str, DataSourceConfig]:
-    path = Path(path or os.environ.get("DATASOURCES_CONFIG", "config/datasources.yaml"))
-    if not path.exists():
-        return {}
-    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+def load_datasources(path: str | Path | None = None,
+                     runtime_path: str | Path | None = None) -> dict[str, DataSourceConfig]:
+    """Merge the static config with runtime-registered datasources.
+
+    Runtime entries (registered via tools) override static ones with the
+    same name, so an agent can replace a placeholder entry live.
+    """
     datasources: dict[str, DataSourceConfig] = {}
-    for name, spec in (raw.get("datasources") or {}).items():
-        spec = _expand(dict(spec or {}))
-        spec["name"] = name
-        datasources[name] = DataSourceConfig(**spec)
+    for p in (path, runtime_path):
+        if p is None:
+            continue
+        p = Path(p)
+        if not p.exists():
+            continue
+        raw = yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+        for name, spec in (raw.get("datasources") or {}).items():
+            spec = _expand(dict(spec or {}))
+            spec["name"] = name
+            datasources[name] = DataSourceConfig(**spec)
     return datasources
+
+
+def runtime_config_path(path: str | Path | None = None) -> Path:
+    if path is not None:
+        return Path(path)
+    base = os.environ.get("DATASOURCES_CONFIG", "config/datasources.yaml")
+    return Path(base).parent / "datasources-runtime.yaml"
+
+
+def save_runtime_datasource(cfg: DataSourceConfig,
+                            runtime_path: str | Path | None = None) -> None:
+    """Persist a runtime-registered datasource (survives container restarts)."""
+    rp = runtime_config_path(runtime_path)
+    rp.parent.mkdir(parents=True, exist_ok=True)
+    raw: dict = {}
+    if rp.exists():
+        raw = yaml.safe_load(rp.read_text(encoding="utf-8")) or {}
+    entries = raw.get("datasources") or {}
+    entries[cfg.name] = {k: v for k, v in cfg.model_dump().items()
+                         if k != "name" and v not in (None, {})}
+    raw["datasources"] = entries
+    rp.write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False), encoding="utf-8")
+
+
+def delete_runtime_datasource(name: str, runtime_path: str | Path | None = None) -> bool:
+    rp = runtime_config_path(runtime_path)
+    if not rp.exists():
+        return False
+    raw = yaml.safe_load(rp.read_text(encoding="utf-8")) or {}
+    entries = raw.get("datasources") or {}
+    if name not in entries:
+        return False
+    del entries[name]
+    raw["datasources"] = entries
+    rp.write_text(yaml.safe_dump(raw, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return True

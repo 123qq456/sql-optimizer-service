@@ -32,11 +32,46 @@ def _j(value: Any) -> str:
 
 @mcp.tool()
 def list_datasources() -> str:
-    """List pre-configured database datasources available for analysis.
+    """List available database datasources (static + runtime-registered).
 
     Returns name, db_type, host and description for each. Use the datasource
     name (not credentials) with every other tool."""
     return _j([d.model_dump() for d in registry.list()])
+
+
+@mcp.tool()
+def register_datasource(name: str, db_type: str, host: str = "",
+                        port: int = 0, database: str = "", user: str = "",
+                        password: str = "", description: str = "",
+                        readonly: bool = True) -> str:
+    """Register a real database at runtime so it can be analyzed immediately.
+
+    The connection is test-verified before activation and persisted
+    server-side (survives restarts); credentials are never echoed back.
+    db_type: mysql | postgresql | oracle | mssql | sqlite | clickhouse | hive | spark.
+    For sqlite, pass the file path as database. Ask the user for connection
+    details in chat when they want to hook up a real database."""
+    try:
+        cfg = DataSourceConfig(
+            name=name, db_type=db_type,
+            host=host or None, port=port or None, database=database or None,
+            user=user or None, password=password or None,
+            description=description, readonly=readonly)
+        return _j(registry.register(cfg))
+    except Exception as exc:
+        return _j({"ok": False, "error": str(exc)})
+
+
+@mcp.tool()
+def remove_datasource(name: str) -> str:
+    """Unregister a previously runtime-registered datasource.
+
+    Static datasources from the server config file are protected and will
+    be refused."""
+    try:
+        return _j(registry.unregister(name))
+    except Exception as exc:
+        return _j({"ok": False, "error": str(exc)})
 
 
 @mcp.tool()
