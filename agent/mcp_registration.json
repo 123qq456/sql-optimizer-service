@@ -14,6 +14,7 @@
     "remove_datasource",
     "ping_datasource",
     "optimize_sql",
+    "verify_rewrite",
     "analyze_sql",
     "explain_query",
     "get_slow_queries",

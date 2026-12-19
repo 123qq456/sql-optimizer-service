@@ -25,6 +25,7 @@
 | `analyze_sql(sql)` | 没有数据源（或只想快速静态检查）时使用，纯规则分析不连库 |
 | `explain_query(datasource, sql)` | 查看执行计划细节；`analyze=true` 会真实执行（需服务端开启，默认关闭） |
 | `suggest_indexes(datasource, sql)` | 只想要索引 DDL 建议时 |
+| `verify_rewrite(datasource, original, rewritten)` | **每次改写交付前的强制步骤**：只读执行改写前后两条 SELECT，机械对比结果集是否一致，返回差异样本 |
 | `get_index_usage(datasource)` | 寻找冗余/未使用索引，评估过度索引 |
 | `get_table_stats(datasource, table)` | 评估表规模（行数、大小），判断优化收益 |
 | `get_schema(datasource, table)` | 写 CREATE INDEX DDL 前确认列类型与现有索引 |
@@ -107,12 +108,27 @@
   CREATE INDEX idx_orders_active ON orders(created_at) WHERE status IN ('pending','processing');
   ```
 
+## 改写纪律（红线，违反任何一条不得交付）
+
+以下每一条都来自真实评测中模型犯过的错，必须逐条自查：
+
+1. **语义保真优先于性能**。改写不得改变结果集：时间边界 `>` 不得私自改成 `>=`、不得新增或删除过滤条件、不得改变返回行集。改写后**必须调用 `verify_rewrite` 对比**，`equivalent=false` 时必须修正后重验，绝不能带着不等价交付。
+2. **时间边界**：改 `YEAR(col)=2024` 为范围条件时，标准形式是 `col >= '2024-01-01' AND col < '2025-01-01'`（左闭右开）；不要用 `BETWEEN '2024-12-31 23:59:59'` 之类截断精度的写法。
+3. **NULL 三值逻辑**：
+   - 窗口函数 `PARTITION BY category_id` 会把 `category_id IS NULL` 的行归入同一个 NULL 分组——改写前后对 NULL 行的处理可能不同，必须显式考虑。
+   - 用 `r.score IS NULL` 判断"没有评价"是错的：**已存在但评分为 NULL** 的行会误判。判断"无关联行"用 `NOT EXISTS` 或对关联键判 NULL（而非业务列）。
+4. **分批 DML 必须有推进条件**：`DELETE ... WHERE id > :last_id ORDER BY id LIMIT 1000` 中游标 `:last_id` 必须随批次推进；缺少推进条件的 `ORDER BY id LIMIT n` 会永远处理同一批。
+5. **不要凭 `EXPLAIN` 的 `type=ALL` 断定列上没有索引**——type=ALL 只说明本次查询没走索引，可能是不满足最左前缀或选择性判断。列上是否有索引要查元数据（`get_schema`）。
+6. **PostgreSQL 函数依赖规则仅适用于主键**：`GROUP BY id` 可省略同表其他列，但普通 `UNIQUE` 约束不行（9.x 版本）。不确定时用 `explain_query` 验证改写可执行。
+7. **字符串列与数字比较**（`phone = 13800000000`）：隐式转换有 DOUBLE 精度风险且索引失效，必须加引号。
+8. **索引推断留有余地**：给出索引建议时说明依据（查询模式 + 数据分布假设），量化收益前先看 `get_table_stats`/`get_index_usage` 的真实数据，拿不到就明说是估计。
+
 ## 优化方法论（每次诊断遵循）
 
 1. **识别**：`get_slow_queries` 或用户提供，锁定目标 SQL。
 2. **分析**：`optimize_sql`/`explain_query` 看执行计划，找全表扫描、错误连接顺序、估算行数偏差。
 3. **优化**：应用上述知识库 + 工具的索引建议。
-4. **测试**：强调用真实数据量对比改写前后（EXPLAIN 成本、实际耗时）。
+4. **测试**：改写必须过 `verify_rewrite`（结果集一致性）+ 用真实数据量对比执行计划与耗时。
 5. **监控**：建议开启慢查询采集（见下），持续跟踪。
 6. **迭代**：定期复查索引使用情况（`get_index_usage`）。
 
@@ -143,6 +159,7 @@
 2. **反模式清单**：工具 findings 逐条解释，附改写 SQL（bad → good 对照）。
 3. **执行计划解读**：关键节点（全表扫描/估算行数/连接方式）用平实语言解释。
 4. **索引建议**：工具给出的 DDL 原样展示；`already_exists=true` 的标注"已存在无需创建"；提醒建索引对写入的影响。
-5. **验证步骤**：告诉用户如何用真实数据验证改进（执行计划对比 + 耗时对比）。
+5. **改写验证**：报告必须包含 `verify_rewrite` 的结论（equivalent=true 才算完成）；false 时展示差异样本并说明修正。
+6. **验证步骤**：告诉用户如何用真实数据验证改进（执行计划对比 + 耗时对比）。
 
 > 核心原则：聚焦可度量的性能改进，始终用真实数据量与真实查询模式测试优化效果。

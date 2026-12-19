@@ -25,10 +25,52 @@ METHODOLOGY = [
     "1. Identify — collect slow queries via get_slow_queries (or your APM).",
     "2. Analyze — inspect the execution plan via explain_query; find full scans / wrong join order.",
     "3. Optimize — apply anti-pattern fixes and index suggestions from this report.",
-    "4. Test — verify improvements with realistic data volumes, compare before/after plans.",
+    "4. Test — run verify_rewrite on the rewritten SQL to prove the result set is unchanged, "
+    "then compare plans/exection time with realistic data volumes.",
     "5. Monitor — keep tracking; set alerts for regression.",
     "6. Iterate — review indexes and query patterns regularly.",
 ]
+
+
+def _norm_value(v):
+    """Normalize a DBAPI cell into a hashable, driver-independent key."""
+    import datetime as _dt
+    import decimal as _dec
+    if isinstance(v, _dt.datetime):
+        return v.isoformat(sep=" ")
+    if isinstance(v, _dt.date):
+        return v.isoformat()
+    if isinstance(v, _dec.Decimal):
+        return str(v)
+    if isinstance(v, (bytes, bytearray)):
+        return bytes(v).hex()
+    return v
+
+
+def _cap_limit(parsed: "ParsedSQL", cap: int) -> list[str]:
+    """Ensure every read statement carries LIMIT <= cap (dialect-safe via sqlglot)."""
+    import sqlglot
+    from sqlglot import exp
+    out = []
+    for st in parsed.statements:
+        if isinstance(st, (exp.Select, exp.Union, exp.Subquery, exp.Paren)):
+            has_limit = st.args.get("limit") is not None
+            sql = st.sql(dialect=parsed.dialect)
+            if not has_limit:
+                try:
+                    st2 = sqlglot.parse_one(sql, dialect=parsed.dialect).limit(cap)
+                    sql = st2.sql(dialect=parsed.dialect)
+                except Exception:
+                    sql = f"SELECT * FROM ({sql}) AS _verify_subq LIMIT {cap}"
+            out.append(sql)
+    return out
+
+
+def _pad(row: list, columns: list[str]) -> list:
+    """Present a differing row as column/value pairs when column names exist."""
+    if columns and len(columns) == len(row):
+        return [f"{c}={v}" for c, v in zip(columns, row)]
+    return row
 
 
 class OptimizerService:
@@ -127,6 +169,115 @@ class OptimizerService:
     def get_schema(self, datasource: str, table: Optional[str] = None) -> SchemaResult:
         adapter = self._adapter(datasource)
         return adapter.schema(table)
+
+    # ---------- rewrite verification ----------
+    def verify_rewrite(self, datasource: str, original_sql: str, rewritten_sql: str,
+                       max_rows: int = 10000) -> dict:
+        """Execute both queries read-only and prove the rewritten SQL returns
+        the same result set. This is the mechanical guard against rewrites
+        that silently change semantics (boundary shifts, NULL handling, ...).
+
+        Comparison rules:
+        - ordered comparison when BOTH sides carry ORDER BY, else multiset
+        - row count, column count, and per-row content are all checked
+        - up to 10 differing rows are returned per side as samples
+        """
+        max_rows = max(1, min(int(max_rows), 100000))
+        cfg = self.registry.get(datasource)
+        parsed_o = parse_sql(original_sql, cfg.db_type)
+        parsed_r = parse_sql(rewritten_sql, cfg.db_type)
+        self._require_read(parsed_o, "verify_rewrite")
+        self._require_read(parsed_r, "verify_rewrite")
+        adapter = self._adapter(datasource)
+
+        sqls_o = _cap_limit(parsed_o, max_rows)
+        sqls_r = _cap_limit(parsed_r, max_rows)
+        if len(sqls_o) != 1 or len(sqls_r) != 1:
+            raise ValueError("verify_rewrite accepts exactly one SELECT statement per side")
+
+        warnings: list[str] = []
+        exec_o = self._execute_verify(adapter, sqls_o[0], max_rows)
+        exec_r = self._execute_verify(adapter, sqls_r[0], max_rows)
+
+        cols_o = [c.lower() for c in exec_o["columns"]]
+        cols_r = [c.lower() for c in exec_r["columns"]]
+        structure_match = len(cols_o) == len(cols_r)
+        if not structure_match:
+            warnings.append(f"column count differs: original={len(cols_o)} rewritten={len(cols_r)}")
+        elif cols_o != cols_r:
+            warnings.append("column names differ (same count) — acceptable if the rewrite "
+                            "renames output columns intentionally")
+
+        ordered_o = parsed_o.statements[0].args.get("order") is not None
+        ordered_r = parsed_r.statements[0].args.get("order") is not None
+        ordered = ordered_o and ordered_r
+        if ordered_o != ordered_r:
+            warnings.append("only one side has ORDER BY; comparing as multisets")
+
+        rows_o = [tuple(_norm_value(v) for v in row) for row in exec_o["rows"]]
+        rows_r = [tuple(_norm_value(v) for v in row) for row in exec_r["rows"]]
+
+        if ordered:
+            content_match = rows_o == rows_r
+            only_o: list[list] = []
+            only_r: list[list] = []
+            if not content_match:
+                # report the first divergent position on both sides
+                i = 0
+                while i < min(len(rows_o), len(rows_r)) and rows_o[i] == rows_r[i]:
+                    i += 1
+                if i < len(rows_o):
+                    only_o.append([_pad(list(rows_o[i]), cols_o)])
+                if i < len(rows_r):
+                    only_r.append([_pad(list(rows_r[i]), cols_r)])
+        else:
+            from collections import Counter
+            diff_o = Counter(rows_o) - Counter(rows_r)
+            diff_r = Counter(rows_r) - Counter(rows_o)
+            content_match = (not diff_o) and (not diff_r)
+            only_o = [list(r) for r in diff_o.elements()][:10]
+            only_r = [list(r) for r in diff_r.elements()][:10]
+
+        row_count_match = exec_o["row_count"] == exec_r["row_count"]
+        equivalent = row_count_match and content_match and structure_match
+
+        for side, info in (("original", exec_o), ("rewritten", exec_r)):
+            if info["truncated"]:
+                warnings.append(f"{side} result truncated at max_rows={max_rows}; "
+                                "equivalence verified on the first rows only")
+        warnings.append("execution time is noisy (caching/warm-up); treat it as indicative only")
+
+        return {
+            "datasource": datasource,
+            "equivalent": equivalent,
+            "row_count_match": row_count_match,
+            "content_match": content_match,
+            "structure_match": structure_match,
+            "ordered_comparison": ordered,
+            "original": {"row_count": exec_o["row_count"], "columns": exec_o["columns"],
+                         "truncated": exec_o["truncated"], "elapsed_ms": exec_o["elapsed_ms"]},
+            "rewritten": {"row_count": exec_r["row_count"], "columns": exec_r["columns"],
+                          "truncated": exec_r["truncated"], "elapsed_ms": exec_r["elapsed_ms"]},
+            "only_in_original": only_o,
+            "only_in_rewritten": only_r,
+            "warnings": warnings,
+        }
+
+    def _execute_verify(self, adapter, sql: str, max_rows: int) -> dict:
+        import time as _time
+        started = _time.monotonic()
+        with adapter.engine.connect() as conn:
+            result = conn.exec_driver_sql(sql)
+            keys = result.keys() if hasattr(result, "keys") else None
+            cols = list(keys) if keys is not None else []
+            rows = result.fetchmany(max_rows + 1)
+        elapsed_ms = round((_time.monotonic() - started) * 1000, 1)
+        truncated = len(rows) > max_rows
+        if truncated:
+            rows = rows[:max_rows]
+        return {"columns": [str(c) for c in cols],
+                "rows": [list(r) for r in rows],
+                "row_count": len(rows), "truncated": truncated, "elapsed_ms": elapsed_ms}
 
     def optimize_sql(self, datasource: Optional[str], sql: str) -> OptimizeReport:
         """Full pipeline: parse -> anti-patterns -> explain -> index suggestions."""

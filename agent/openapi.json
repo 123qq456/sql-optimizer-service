@@ -255,6 +255,45 @@
         }
       }
     },
+    "/api/v1/tools/verify_rewrite": {
+      "post": {
+        "summary": "Verify Rewrite",
+        "description": "Prove a rewritten SQL returns the same result set (read-only execution).",
+        "operationId": "verify_rewrite_api_v1_tools_verify_rewrite_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": true,
+                "type": "object",
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tools/suggest_indexes": {
       "post": {
         "summary": "Suggest Indexes",

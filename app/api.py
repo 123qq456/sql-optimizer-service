@@ -96,6 +96,19 @@ def explain_query(body: dict):
         raise _err(exc) from exc
 
 
+@router.post("/tools/verify_rewrite")
+def verify_rewrite(body: dict):
+    """Prove a rewritten SQL returns the same result set (read-only execution)."""
+    try:
+        return service.verify_rewrite(
+            datasource=body["datasource"],
+            original_sql=body["original_sql"],
+            rewritten_sql=body["rewritten_sql"],
+            max_rows=int(body.get("max_rows", 10000)))
+    except Exception as exc:
+        raise _err(exc) from exc
+
+
 @router.post("/tools/suggest_indexes", response_model=list[IndexSuggestion])
 def suggest_indexes(body: dict):
     try:

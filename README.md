@@ -113,6 +113,7 @@ python -m pytest tests/ -v
 | 工具 | 说明 | 数据源必需 |
 |------|------|-----------|
 | `optimize_sql` | ★综合诊断：反模式 + 执行计划 + 索引建议 | 可选（提供则含真实计划） |
+| `verify_rewrite` | ★改写验证：只读执行改写前后两条 SELECT，机械对比结果集（行数/列/逐行内容），返回差异样本 | 是 |
 | `register_datasource` | **对话中动态接入真实库**：试连验证后激活并持久化（凭据只存服务端，不回显） | — |
 | `remove_datasource` | 移除运行时注册的数据源（静态配置受保护） | — |
 | `get_slow_queries` | 慢查询/Top SQL（performance_schema / pg_stat_statements / V$SQLAREA / DMV / query_log） | 是 |

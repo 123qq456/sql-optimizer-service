@@ -138,6 +138,24 @@ def get_slow_queries(datasource: str, limit: int = 20, hours: int = 24) -> str:
 
 
 @mcp.tool()
+def verify_rewrite(datasource: str, original_sql: str, rewritten_sql: str,
+                   max_rows: int = 10000) -> str:
+    """Mandatory before delivering any rewrite: executes both SELECTs read-only
+    and compares result sets (row count, columns, per-row content).
+
+    Returns equivalent=true/false with diff samples (up to 10 rows per side).
+    If equivalent is false, the rewrite silently changed semantics — fix it
+    before presenting it to the user. Only SELECT/WITH statements are accepted."""
+    try:
+        return _j(service.verify_rewrite(datasource=datasource,
+                                         original_sql=original_sql,
+                                         rewritten_sql=rewritten_sql,
+                                         max_rows=max_rows))
+    except Exception as exc:
+        return _j({"error": str(exc)})
+
+
+@mcp.tool()
 def suggest_indexes(datasource: str, sql: str) -> str:
     """Suggest index DDL for a query, aware of existing indexes.
 
