@@ -3,7 +3,7 @@ services:
     build: .
     container_name: sql-optimizer
     ports:
-      - "8000:8000"
+      - "18900:8000"   # host 18900 -> container 8000 (8000 already occupied on 172.20.81.21)
     environment:
       DATASOURCES_CONFIG: /srv/sql-optimizer/config/datasources.yaml
       ALLOW_EXPLAIN_ANALYZE: "false"      # set true only on trusted networks
@@ -29,6 +29,7 @@ services:
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      # healthcheck targets the container-internal port (8000)
       interval: 30s
       timeout: 5s
       retries: 3

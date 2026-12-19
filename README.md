@@ -52,6 +52,8 @@ curl -X POST http://127.0.0.1:8000/api/v1/tools/optimize_sql \
 
 ## Docker 部署（推荐，Hive/Spark 依赖需 Linux）
 
+宿主机对外端口为 **18900**（容器内部仍是 8000；因目标服务器 172.20.81.21 上 8000 已被占用）。
+
 ```bash
 cp .env.example .env   # 填写凭据
 docker compose up -d --build
@@ -59,6 +61,8 @@ docker compose up -d --build
 # 可选：顺带起测试库做联调
 docker compose --profile test up -d test-mysql test-postgres
 ```
+
+服务地址：`http://<HOST>:18900` · REST 文档 `http://<HOST>:18900/docs` · MCP `http://<HOST>:18900/mcp`
 
 ## 测试
 
@@ -72,13 +76,13 @@ python -m pytest tests/ -v
 
 ### 1. 部署服务
 
-把本目录部署到**能同时被元启平台访问、且能连通业务数据库**的主机，`docker compose up -d`。记录服务地址，如 `http://10.x.x.x:8000`。
+把本目录部署到**能同时被元启平台访问、且能连通业务数据库**的主机，`docker compose up -d`。当前目标：`http://172.20.81.21:18900`。
 
 ### 2. 注册工具（二选一，推荐 MCP）
 
 **方式 A：MCP 注册**（平台支持 MCP 时）
 - 在元启平台"工具 / 插件"页面选择添加 MCP 服务器
-- URL 填 `http://<SERVICE_HOST>:8000/mcp`，传输协议选 **streamable-http**（若平台仅支持 SSE，见下方"FAQ"）
+- URL 填 `http://172.20.81.21:18900/mcp`，传输协议选 **streamable-http**（若平台仅支持 SSE，见下方"FAQ"）
 - 测试连接，应能看到 10 个工具（`optimize_sql`、`get_slow_queries`、`explain_query`、`suggest_indexes`、`analyze_sql`、`get_index_usage`、`get_table_stats`、`get_schema`、`list_datasources`、`ping_datasource`）
 - 模板见 `agent/mcp_registration.json`
 

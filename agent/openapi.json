@@ -1011,8 +1011,8 @@
   },
   "servers": [
     {
-      "url": "http://<SERVICE_HOST>:8000",
-      "description": "SQL Optimizer Service"
+      "url": "http://172.20.81.21:18900",
+      "description": "SQL Optimizer Service (host 172.20.81.21, port 18900)"
     }
   ]
 }
