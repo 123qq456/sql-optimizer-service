@@ -15,7 +15,15 @@ from .config import load_settings
 from .mcp_tools import mcp
 
 settings = load_settings()
-mcp_app = mcp.streamable_http_app()
+
+# agent platforms call over plain server-to-server HTTP with arbitrary Host
+# headers; the SDK's default DNS-rebinding guard only allows localhost and
+# would reject them, so disable it here (service is for internal networks)
+from mcp.server.transport_security import TransportSecuritySettings
+mcp_app = mcp.streamable_http_app(
+    transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    host="0.0.0.0",
+)
 
 
 @asynccontextmanager
