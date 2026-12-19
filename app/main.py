@@ -30,6 +30,10 @@ mcp_app = mcp.streamable_http_app(
 async def lifespan(app: FastAPI):
     # a mounted sub-app's lifespan never runs on its own; drive the MCP
     # session manager explicitly so /mcp accepts requests
+    from .seed import seed_demo_sqlite
+    seeded = seed_demo_sqlite(registry._configs)
+    if seeded:
+        print(f"seeded demo sqlite datasources: {seeded}", flush=True)
     async with mcp.session_manager.run():
         yield
 
