@@ -80,6 +80,19 @@ def test_unsupported_db_type(client):
     assert r.status_code == 400
 
 
+def test_static_config_loaded_via_env_fallback(tmp_path, monkeypatch):
+    """Regression: path=None must fall back to DATASOURCES_CONFIG, not skip
+    static entries entirely (this silently emptied the registry in prod)."""
+    import yaml
+    from app.config import load_datasources
+    cfg_file = tmp_path / "datasources.yaml"
+    cfg_file.write_text(yaml.safe_dump({"datasources": {
+        "static-one": {"db_type": "sqlite", "database": "x.db"}}}), encoding="utf-8")
+    monkeypatch.setenv("DATASOURCES_CONFIG", str(cfg_file))
+    loaded = load_datasources()  # no explicit path
+    assert "static-one" in loaded
+
+
 def test_mcp_tool_register_remove(client, tmp_path):
     """Same flow through the MCP tool functions (not just the REST path)."""
     import json

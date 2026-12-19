@@ -64,7 +64,10 @@ def load_datasources(path: str | Path | None = None,
 
     Runtime entries (registered via tools) override static ones with the
     same name, so an agent can replace a placeholder entry live.
+    path=None falls back to DATASOURCES_CONFIG (or config/datasources.yaml).
     """
+    if path is None:
+        path = os.environ.get("DATASOURCES_CONFIG", "config/datasources.yaml")
     datasources: dict[str, DataSourceConfig] = {}
     for p in (path, runtime_path):
         if p is None:
