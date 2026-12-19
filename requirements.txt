@@ -1,0 +1,18 @@
+# Core service
+fastapi>=0.110
+uvicorn[standard]>=0.29
+mcp>=1.2.0
+pydantic>=2.6
+PyYAML>=6.0
+sqlglot>=23.0
+
+# Database connectivity (SQLAlchemy 2.x drivers)
+SQLAlchemy>=2.0
+PyMySQL>=1.1            # MySQL
+psycopg[binary]>=3.1    # PostgreSQL
+oracledb>=2.0           # Oracle (thin mode, no Instant Client needed)
+pymssql>=2.2            # SQL Server
+clickhouse-connect>=0.6 # ClickHouse (HTTP protocol, SQLAlchemy dialect: clickhousedb://)
+
+# Hive / Spark SQL require platform-specific deps (sasl/thrift), install via requirements-hive.txt
+# on Linux containers; see Dockerfile.

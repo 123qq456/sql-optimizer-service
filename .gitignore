@@ -1,0 +1,13 @@
+# secrets
+.env
+
+# python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# local runtime data
+data/demo.db
+
+# scratch
+tmp_*.json

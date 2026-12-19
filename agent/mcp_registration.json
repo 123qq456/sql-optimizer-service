@@ -1,0 +1,28 @@
+{
+  "_comment": "元启平台 MCP 服务器注册模板。将 <SERVICE_HOST>:8000 替换为服务实际部署地址。字段名以元启平台实际的 MCP 注册表单为准，以下为通用 MCP 规范字段。",
+  "server_name": "sql-optimizer",
+  "description": "SQL 性能优化工具集：慢查询采集、执行计划分析、反模式诊断、索引建议（支持 MySQL/PostgreSQL/Oracle/SQL Server/SQLite/ClickHouse/Spark/Hive）",
+  "transport": "streamable-http",
+  "url": "http://<SERVICE_HOST>:8000/mcp",
+  "authentication": {
+    "type": "none",
+    "_note": "生产环境建议在网关层加 Bearer Token，并在元启平台配置对应的鉴权头"
+  },
+  "tools_registered": [
+    "list_datasources",
+    "ping_datasource",
+    "optimize_sql",
+    "analyze_sql",
+    "explain_query",
+    "get_slow_queries",
+    "suggest_indexes",
+    "get_index_usage",
+    "get_table_stats",
+    "get_schema"
+  ],
+  "connectivity_check": {
+    "step1": "curl http://<SERVICE_HOST>:8000/health  → 应返回 {\"status\":\"ok\"}",
+    "step2": "在平台 MCP 注册页保存后执行\"测试连接\"或工具列表拉取，应看到上述 10 个工具",
+    "step3": "在智能体调试窗口输入：帮我看看 demo-sqlite 里有哪些慢查询，验证工具调用链路"
+  }
+}

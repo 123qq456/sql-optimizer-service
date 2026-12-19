@@ -1,0 +1,64 @@
+# Named datasources visible to the agent. Secrets use ${ENV_VAR} expansion —
+# never commit real passwords here.
+#
+# db_type: mysql | postgresql | oracle | mssql | sqlite | clickhouse | hive | spark
+
+datasources:
+  demo-sqlite:
+    db_type: sqlite
+    database: "data/demo.db"
+    description: "Local SQLite demo database"
+
+  prod-mysql:
+    db_type: mysql
+    host: ${MYSQL_HOST}
+    port: 3306
+    database: appdb
+    user: ${MYSQL_USER}
+    password: ${MYSQL_PASSWORD}
+    description: "Production MySQL (read-only account)"
+
+  pg-report:
+    db_type: postgresql
+    host: ${PG_HOST}
+    port: 5432
+    database: reporting
+    user: ${PG_USER}
+    password: ${PG_PASSWORD}
+    description: "PostgreSQL reporting cluster"
+
+  oracle-fin:
+    db_type: oracle
+    host: ${ORA_HOST}
+    port: 1521
+    database: ORCLPDB1   # service name
+    user: ${ORA_USER}
+    password: ${ORA_PASSWORD}
+    description: "Oracle finance DB"
+
+  mssql-crm:
+    db_type: mssql
+    host: ${MSSQL_HOST}
+    port: 1433
+    database: CRM
+    user: ${MSSQL_USER}
+    password: ${MSSQL_PASSWORD}
+    description: "SQL Server CRM"
+
+  clickhouse-logs:
+    db_type: clickhouse
+    host: ${CH_HOST}
+    port: 8123
+    database: logs
+    user: default
+    password: ""
+    description: "ClickHouse log analytics"
+
+  spark-thrift:
+    db_type: spark       # same HiveServer2 protocol as hive
+    host: ${SPARK_HOST}
+    port: 10000
+    database: default
+    user: hive
+    password: ""
+    description: "Spark ThriftServer"

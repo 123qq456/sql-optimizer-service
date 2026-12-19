@@ -1,0 +1,54 @@
+services:
+  sql-optimizer:
+    build: .
+    container_name: sql-optimizer
+    ports:
+      - "8000:8000"
+    environment:
+      DATASOURCES_CONFIG: /srv/sql-optimizer/config/datasources.yaml
+      ALLOW_EXPLAIN_ANALYZE: "false"      # set true only on trusted networks
+      QUERY_TIMEOUT_SECONDS: "30"
+      # datasource credentials via env vars (referenced as ${VAR} in datasources.yaml)
+      MYSQL_HOST: ${MYSQL_HOST:-}
+      MYSQL_USER: ${MYSQL_USER:-}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-}
+      PG_HOST: ${PG_HOST:-}
+      PG_USER: ${PG_USER:-}
+      PG_PASSWORD: ${PG_PASSWORD:-}
+      ORA_HOST: ${ORA_HOST:-}
+      ORA_USER: ${ORA_USER:-}
+      ORA_PASSWORD: ${ORA_PASSWORD:-}
+      MSSQL_HOST: ${MSSQL_HOST:-}
+      MSSQL_USER: ${MSSQL_USER:-}
+      MSSQL_PASSWORD: ${MSSQL_PASSWORD:-}
+      CH_HOST: ${CH_HOST:-}
+      SPARK_HOST: ${SPARK_HOST:-}
+    volumes:
+      # keep sqlite demo data outside the image lifecycle
+      - sqlite-data:/srv/sql-optimizer/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # ---- optional local test databases (docker compose --profile test up) ----
+  test-mysql:
+    image: mysql:8.4
+    profiles: ["test"]
+    environment:
+      MYSQL_ROOT_PASSWORD: roottest
+      MYSQL_DATABASE: appdb
+    ports: ["3306:3306"]
+
+  test-postgres:
+    image: postgres:16
+    profiles: ["test"]
+    environment:
+      POSTGRES_PASSWORD: pgtest
+      POSTGRES_DB: reporting
+    ports: ["5432:5432"]
+
+volumes:
+  sqlite-data:

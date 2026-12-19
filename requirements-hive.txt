@@ -1,0 +1,6 @@
+# Hive / Spark SQL support (HiveServer2 protocol, also used by Spark ThriftServer)
+# Install on Linux: pip install -r requirements-hive.txt
+pyhive[hive]>=0.7.0
+thrift>=0.16
+thrift-sasl>=0.4
+pure-sasl>=0.6.2

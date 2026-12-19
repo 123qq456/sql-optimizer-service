@@ -1,0 +1,6 @@
+tests/
+.env
+.git/
+__pycache__/
+*.pyc
+tmp_*.json
