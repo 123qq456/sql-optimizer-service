@@ -20,8 +20,9 @@ class SQLiteAdapter(DatabaseAdapter):
                             "For runtime timing wrap the query with .timer on in sqlite3 CLI.")
         with self.engine.connect() as conn:
             rows = conn.exec_driver_sql(f"EXPLAIN QUERY PLAN {sql}").fetchall()
-        # rows: (selectid/id, parent, detail) -> build a tree
-        nodes = [{"id": r[0], "parent": r[1], "detail": str(r[2])} for r in rows]
+        # sqlite >=3.24 returns (id, parent, notused, detail); older (id, parent,
+        # detail) — detail is always the last column
+        nodes = [{"id": r[0], "parent": r[1], "detail": str(r[-1])} for r in rows]
         tree = self._build_tree(nodes)
         raw = "\n".join(n["detail"] for n in nodes)
         return ExplainResult(datasource=self.config.name, db_type=self.db_type,
